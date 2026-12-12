@@ -11,6 +11,7 @@ import {
 
 import { protect } from "../middleware/authMiddleware.js";
 import { adminOnly } from "../middleware/adminMiddleware.js";
+import { bookTickets } from "../controllers/bookingController.js";
 
 const router = Router();
 
@@ -21,5 +22,6 @@ router.post("/", protect, adminOnly, createEvent);
 router.put("/:id", protect, adminOnly, updateEvent);
 router.delete("/:id", protect, adminOnly, deleteEvent);
 router.post("/:id/add-seats", protect, adminOnly, addSeats);
+router.post("/:id/book", protect, bookTickets);
 
 export default router;
