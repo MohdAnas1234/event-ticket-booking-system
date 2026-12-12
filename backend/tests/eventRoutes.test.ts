@@ -146,3 +146,112 @@ describe("GET /api/events", () => {
     expect(response.body.events).toEqual([]);
   });
 });
+
+describe("GET /api/events/search", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("should search events by name", async () => {
+    const searchResults = [
+      { _id: "event1", name: "Rock Concert" },
+    ];
+
+    const sortMock = vi.fn().mockResolvedValue(searchResults);
+
+    vi.mocked(Event.find).mockReturnValue({
+      sort: sortMock,
+    } as never);
+
+    const response = await request(app)
+      .get("/api/events/search")
+      .query({ name: "Rock" });
+
+    expect(response.status).toBe(200);
+    expect(response.body.events).toHaveLength(1);
+
+    expect(Event.find).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: expect.any(Object),
+      })
+    );
+  });
+
+  it("should search events by venue", async () => {
+    const sortMock = vi.fn().mockResolvedValue([
+      { _id: "event2", venue: "Lucknow Stadium" },
+    ]);
+
+    vi.mocked(Event.find).mockReturnValue({
+      sort: sortMock,
+    } as never);
+
+    const response = await request(app)
+      .get("/api/events/search")
+      .query({ venue: "Lucknow" });
+
+    expect(response.status).toBe(200);
+    expect(response.body.events).toHaveLength(1);
+  });
+
+  it("should search events by category", async () => {
+    const sortMock = vi.fn().mockResolvedValue([
+      { _id: "event3", category: "concert" },
+    ]);
+
+    vi.mocked(Event.find).mockReturnValue({
+      sort: sortMock,
+    } as never);
+
+    const response = await request(app)
+      .get("/api/events/search")
+      .query({ category: "concert" });
+
+    expect(response.status).toBe(200);
+    expect(response.body.events).toHaveLength(1);
+  });
+
+  it("should search events by date range", async () => {
+    const sortMock = vi.fn().mockResolvedValue([]);
+
+    vi.mocked(Event.find).mockReturnValue({
+      sort: sortMock,
+    } as never);
+
+    const response = await request(app)
+      .get("/api/events/search")
+      .query({
+        startDate: "2027-01-01",
+        endDate: "2027-12-31",
+      });
+
+    expect(response.status).toBe(200);
+    expect(Event.find).toHaveBeenCalledWith(
+      expect.objectContaining({
+        date: expect.any(Object),
+      })
+    );
+  });
+
+  it("should search events by ticket price range", async () => {
+    const sortMock = vi.fn().mockResolvedValue([]);
+
+    vi.mocked(Event.find).mockReturnValue({
+      sort: sortMock,
+    } as never);
+
+    const response = await request(app)
+      .get("/api/events/search")
+      .query({
+        minPrice: "100",
+        maxPrice: "1000",
+      });
+
+    expect(response.status).toBe(200);
+    expect(Event.find).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ticketPrice: expect.any(Object),
+      })
+    );
+  });
+});

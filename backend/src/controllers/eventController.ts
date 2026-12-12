@@ -115,3 +115,150 @@ export const getUpcomingEvents = async (
   }
 };
 
+
+export const searchEvents = async (
+  req: Request,
+  res: Response
+) => {
+  try {
+    const {
+      name,
+      venue,
+      category,
+      startDate,
+      endDate,
+      minPrice,
+      maxPrice,
+    } = req.query;
+
+    const filter: Record<string, any> = {
+      date: { $gt: new Date() },
+    };
+
+    if (name) {
+      filter.name = {
+        $regex: String(name),
+        $options: "i",
+      };
+    }
+
+    if (venue) {
+      filter.venue = {
+        $regex: String(venue),
+        $options: "i",
+      };
+    }
+
+    if (category) {
+      const allowedCategories = [
+        "concert",
+        "conference",
+        "sports",
+        "theatre",
+        "other",
+      ];
+
+      if (!allowedCategories.includes(String(category))) {
+        return res.status(400).json({
+          message: "Invalid event category.",
+        });
+      }
+
+      filter.category = String(category);
+    }
+
+    if (startDate || endDate) {
+      const dateFilter: Record<string, Date> = {
+        $gt: new Date(),
+      };
+
+      if (startDate) {
+        const start = new Date(String(startDate));
+
+        if (Number.isNaN(start.getTime())) {
+          return res.status(400).json({
+            message: "Invalid start date.",
+          });
+        }
+
+        dateFilter.$gte = start;
+      }
+
+      if (endDate) {
+        const end = new Date(String(endDate));
+
+        if (Number.isNaN(end.getTime())) {
+          return res.status(400).json({
+            message: "Invalid end date.",
+          });
+        }
+
+        end.setHours(23, 59, 59, 999);
+        dateFilter.$lte = end;
+      }
+
+      if (
+        startDate &&
+        endDate &&
+        new Date(String(startDate)) > new Date(String(endDate))
+      ) {
+        return res.status(400).json({
+          message: "Start date cannot be after end date.",
+        });
+      }
+
+      filter.date = dateFilter;
+    }
+
+    if (minPrice !== undefined || maxPrice !== undefined) {
+      const priceFilter: Record<string, number> = {};
+
+      if (minPrice !== undefined) {
+        const min = Number(minPrice);
+
+        if (!Number.isFinite(min) || min < 0) {
+          return res.status(400).json({
+            message: "Invalid minimum price.",
+          });
+        }
+
+        priceFilter.$gte = min;
+      }
+
+      if (maxPrice !== undefined) {
+        const max = Number(maxPrice);
+
+        if (!Number.isFinite(max) || max < 0) {
+          return res.status(400).json({
+            message: "Invalid maximum price.",
+          });
+        }
+
+        priceFilter.$lte = max;
+      }
+
+      if (
+        minPrice !== undefined &&
+        maxPrice !== undefined &&
+        Number(minPrice) > Number(maxPrice)
+      ) {
+        return res.status(400).json({
+          message: "Minimum price cannot exceed maximum price.",
+        });
+      }
+
+      filter.ticketPrice = priceFilter;
+    }
+
+    const events = await Event.find(filter).sort({ date: 1 });
+
+    return res.status(200).json({
+      count: events.length,
+      events,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message: "Failed to search events.",
+    });
+  }
+};
