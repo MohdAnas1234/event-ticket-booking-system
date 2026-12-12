@@ -17,6 +17,8 @@ vi.mock("../src/models/Booking.js", () => ({
   default: {
     create: vi.fn(),
     find: vi.fn(),
+     findById: vi.fn(),
+    findOneAndUpdate: vi.fn(),
   },
 }));
 
@@ -157,5 +159,128 @@ describe("GET /api/bookings/me", () => {
     const response = await request(app).get("/api/bookings/me");
 
     expect(response.status).toBe(401);
+  });
+});
+
+
+describe("POST /api/bookings/:id/cancel", () => {
+  it("should allow the booking owner to cancel", async () => {
+    const booking = {
+      _id: "booking123",
+      user: "user123",
+      event: {
+        _id: "event123",
+        date: new Date("2027-12-25T18:00:00.000Z"),
+      },
+      tickets: 2,
+      status: "confirmed",
+    };
+
+    vi.mocked(Booking.findById).mockReturnValue({
+      populate: vi.fn().mockResolvedValue(booking),
+    } as any);
+
+    vi.mocked(Booking.findOneAndUpdate).mockResolvedValue({
+      ...booking,
+      status: "cancelled",
+    } as any);
+
+    vi.mocked(Event.updateOne).mockResolvedValue({ modifiedCount: 1 } as any);
+
+    const response = await request(app)
+      .post("/api/bookings/booking123/cancel")
+      .set("Authorization", `Bearer ${createToken()}`);
+
+    expect(response.status).toBe(200);
+    expect(response.body.booking.status).toBe("cancelled");
+    expect(Event.updateOne).toHaveBeenCalled();
+  });
+
+  it("should reject unauthenticated users", async () => {
+    const response = await request(app)
+      .post("/api/bookings/booking123/cancel");
+
+    expect(response.status).toBe(401);
+  });
+
+  it("should return 404 when the booking does not exist", async () => {
+    vi.mocked(Booking.findById).mockReturnValue({
+      populate: vi.fn().mockResolvedValue(null),
+    } as any);
+
+    const response = await request(app)
+      .post("/api/bookings/booking123/cancel")
+      .set("Authorization", `Bearer ${createToken()}`);
+
+    expect(response.status).toBe(404);
+  });
+
+  it("should reject cancellation by another user", async () => {
+    const booking = {
+      _id: "booking123",
+      user: "anotherUser",
+      event: {
+        _id: "event123",
+        date: new Date("2027-12-25T18:00:00.000Z"),
+      },
+      tickets: 2,
+      status: "confirmed",
+    };
+
+    vi.mocked(Booking.findById).mockReturnValue({
+      populate: vi.fn().mockResolvedValue(booking),
+    } as any);
+
+    const response = await request(app)
+      .post("/api/bookings/booking123/cancel")
+      .set("Authorization", `Bearer ${createToken()}`);
+
+    expect(response.status).toBe(403);
+  });
+
+  it("should reject cancellation after the event starts", async () => {
+    const booking = {
+      _id: "booking123",
+      user: "user123",
+      event: {
+        _id: "event123",
+        date: new Date("2020-01-01T00:00:00.000Z"),
+      },
+      tickets: 2,
+      status: "confirmed",
+    };
+
+    vi.mocked(Booking.findById).mockReturnValue({
+      populate: vi.fn().mockResolvedValue(booking),
+    } as any);
+
+    const response = await request(app)
+      .post("/api/bookings/booking123/cancel")
+      .set("Authorization", `Bearer ${createToken()}`);
+
+    expect(response.status).toBe(400);
+  });
+
+  it("should reject cancelling an already cancelled booking", async () => {
+    const booking = {
+      _id: "booking123",
+      user: "user123",
+      event: {
+        _id: "event123",
+        date: new Date("2027-12-25T18:00:00.000Z"),
+      },
+      tickets: 2,
+      status: "cancelled",
+    };
+
+    vi.mocked(Booking.findById).mockReturnValue({
+      populate: vi.fn().mockResolvedValue(booking),
+    } as any);
+
+    const response = await request(app)
+      .post("/api/bookings/booking123/cancel")
+      .set("Authorization", `Bearer ${createToken()}`);
+
+    expect(response.status).toBe(409);
   });
 });
