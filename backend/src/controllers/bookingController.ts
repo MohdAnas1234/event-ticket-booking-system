@@ -118,11 +118,26 @@ export const getMyBookings = async (
 
 
 
+
 export const cancelBooking = async (
   req: AuthRequest,
   res: Response
 ) => {
-  let session;
+  let session: mongoose.ClientSession | undefined;
+
+  type CancellationResult =
+    | "not-found"
+    | "forbidden"
+    | "already-cancelled"
+    | "event-started"
+    | "cancelled"
+    | "unavailable";
+
+  const outcome: { value: CancellationResult } = {
+    value: "unavailable",
+  };
+
+  let cancelledBooking: any = null;
 
   try {
     const userId = req.user?.userId;
@@ -134,41 +149,32 @@ export const cancelBooking = async (
     }
 
     session = await mongoose.startSession();
+    const activeSession = session;
 
-    let result:
-      | "not-found"
-      | "forbidden"
-      | "already-cancelled"
-      | "event-started"
-      | "cancelled"
-      | "unavailable" = "unavailable";
-
-    let cancelledBooking: any = null;
-
-    await session.withTransaction(async () => {
+    await activeSession.withTransaction(async () => {
       const booking = await Booking.findById(req.params.id)
         .populate("event")
-        .session(session);
+        .session(activeSession);
 
       if (!booking) {
-        result = "not-found";
+        outcome.value = "not-found";
         return;
       }
 
       if (String(booking.user) !== userId) {
-        result = "forbidden";
+        outcome.value = "forbidden";
         return;
       }
 
       if (booking.status !== "confirmed") {
-        result = "already-cancelled";
+        outcome.value = "already-cancelled";
         return;
       }
 
       const event = booking.event as any;
 
       if (!event || new Date(event.date) <= new Date()) {
-        result = "event-started";
+        outcome.value = "event-started";
         return;
       }
 
@@ -183,25 +189,25 @@ export const cancelBooking = async (
         },
         {
           new: true,
-          session,
+          session: activeSession,
         }
       );
 
       if (!cancelledBooking) {
-        result = "already-cancelled";
+        outcome.value = "already-cancelled";
         return;
       }
 
       await Event.updateOne(
         { _id: event._id },
         { $inc: { availableSeats: booking.tickets } },
-        { session }
+        { session: activeSession }
       );
 
-      result = "cancelled";
+      outcome.value = "cancelled";
     });
 
-    switch (result) {
+    switch (outcome.value) {
       case "not-found":
         return res.status(404).json({
           message: "Booking not found.",
