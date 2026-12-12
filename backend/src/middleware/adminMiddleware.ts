@@ -1,6 +1,6 @@
 
 import { Response, NextFunction } from "express";
-import { AuthRequest } from "./authMiddleware";
+import { AuthRequest } from "./authMiddleware.js";
 
 export const adminOnly = (
   req: AuthRequest,

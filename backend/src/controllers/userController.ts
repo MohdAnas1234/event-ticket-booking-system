@@ -1,7 +1,7 @@
 
 import { Response } from "express";
-import User from "../models/User";
-import { AuthRequest } from "../middleware/authMiddleware";
+import User from "../models/User.js";
+import { AuthRequest } from "../middleware/authMiddleware.js";
 
 export const getProfile = async (
   req: AuthRequest,
