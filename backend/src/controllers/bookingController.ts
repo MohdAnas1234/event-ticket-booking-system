@@ -65,3 +65,34 @@ export const bookTickets = async (req: AuthRequest, res: Response) => {
     });
   }
 };
+
+
+
+
+export const getMyBookings = async (
+  req: AuthRequest,
+  res: Response
+) => {
+  try {
+    const userId = req.user?.userId;
+
+    if (!userId) {
+      return res.status(401).json({
+        message: "Authentication required.",
+      });
+    }
+
+    const bookings = await Booking.find({ user: userId })
+      .populate("event")
+      .sort({ bookingDate: -1 });
+
+    return res.status(200).json({
+      count: bookings.length,
+      bookings,
+    });
+  } catch {
+    return res.status(500).json({
+      message: "Failed to fetch bookings.",
+    });
+  }
+};

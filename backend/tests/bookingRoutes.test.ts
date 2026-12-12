@@ -16,6 +16,7 @@ vi.mock("../src/models/Event.js", () => ({
 vi.mock("../src/models/Booking.js", () => ({
   default: {
     create: vi.fn(),
+    find: vi.fn(),
   },
 }));
 
@@ -93,5 +94,68 @@ describe("POST /api/events/:id/book", () => {
       .send({ tickets: 2 });
 
     expect(response.status).toBe(409);
+  });
+});
+
+
+
+describe("GET /api/bookings/me", () => {
+  it("should return the logged-in user's bookings", async () => {
+    const bookings = [
+      {
+        _id: "booking123",
+        tickets: 2,
+        totalPrice: 1000,
+        status: "confirmed",
+        event: {
+          name: "Music Concert",
+          venue: "Lucknow",
+        },
+      },
+    ];
+
+    const sortMock = vi.fn().mockResolvedValue(bookings);
+    const populateMock = vi.fn().mockReturnValue({
+      sort: sortMock,
+    });
+
+    vi.mocked(Booking.find).mockReturnValue({
+      populate: populateMock,
+    } as any);
+
+    const response = await request(app)
+      .get("/api/bookings/me")
+      .set("Authorization", `Bearer ${createToken()}`);
+
+    expect(response.status).toBe(200);
+    expect(response.body.count).toBe(1);
+    expect(response.body.bookings[0].tickets).toBe(2);
+    expect(populateMock).toHaveBeenCalledWith("event");
+    expect(sortMock).toHaveBeenCalledWith({ bookingDate: -1 });
+  });
+
+  it("should return an empty array when the user has no bookings", async () => {
+    const sortMock = vi.fn().mockResolvedValue([]);
+    const populateMock = vi.fn().mockReturnValue({
+      sort: sortMock,
+    });
+
+    vi.mocked(Booking.find).mockReturnValue({
+      populate: populateMock,
+    } as any);
+
+    const response = await request(app)
+      .get("/api/bookings/me")
+      .set("Authorization", `Bearer ${createToken()}`);
+
+    expect(response.status).toBe(200);
+    expect(response.body.count).toBe(0);
+    expect(response.body.bookings).toEqual([]);
+  });
+
+  it("should reject unauthenticated users", async () => {
+    const response = await request(app).get("/api/bookings/me");
+
+    expect(response.status).toBe(401);
   });
 });
