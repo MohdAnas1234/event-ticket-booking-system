@@ -1,10 +1,13 @@
-
+import mongoose from "mongoose";
 import { Response } from "express";
 import Event from "../models/Event.js";
 import Booking from "../models/Booking.js";
 import { AuthRequest } from "../middleware/authMiddleware.js";
 
+
 export const bookTickets = async (req: AuthRequest, res: Response) => {
+  const session = await mongoose.startSession();
+
   try {
     const { tickets } = req.body;
 
@@ -15,56 +18,72 @@ export const bookTickets = async (req: AuthRequest, res: Response) => {
     }
 
     if (!req.user?.userId) {
-      return res.status(401).json({ message: "Authentication required." });
+      return res.status(401).json({
+        message: "Authentication required.",
+      });
     }
 
-    // Atomically reserve seats to prevent overbooking.
-    const event = await Event.findOneAndUpdate(
-      {
-        _id: req.params.id,
-        availableSeats: { $gte: tickets },
-        date: { $gt: new Date() },
-      },
-      {
-        $inc: { availableSeats: -tickets },
-      },
-      { new: true }
-    );
+    let booking: any = null;
+    let eventUnavailable = false;
 
-    if (!event) {
+    await session.withTransaction(async () => {
+      const event = await Event.findOneAndUpdate(
+        {
+          _id: req.params.id,
+          availableSeats: { $gte: tickets },
+          date: { $gt: new Date() },
+        },
+        {
+          $inc: { availableSeats: -tickets },
+        },
+        {
+          new: true,
+          session,
+        }
+      );
+
+      if (!event) {
+        eventUnavailable = true;
+        return;
+      }
+
+      const createdBookings = await Booking.create(
+        [
+          {
+            user: req.user!.userId,
+            event: event._id,
+            tickets,
+            totalPrice: event.ticketPrice * tickets,
+            status: "confirmed",
+          },
+        ],
+        { session }
+      );
+
+      booking = createdBookings[0];
+    });
+
+    if (eventUnavailable) {
       return res.status(409).json({
         message: "Event unavailable or insufficient seats.",
       });
     }
 
-    try {
-      const booking = await Booking.create({
-        user: req.user.userId,
-        event: event._id,
-        tickets,
-        totalPrice: event.ticketPrice * tickets,
-        status: "confirmed",
-      });
+    return res.status(201).json({
+      message: "Tickets booked successfully.",
+      booking,
+    });
+  } catch (error) {
+    console.error("Booking transaction failed:", error);
 
-      return res.status(201).json({
-        message: "Tickets booked successfully.",
-        booking,
-      });
-    } catch (error) {
-      // Restore the reserved seats if saving the booking fails.
-      await Event.updateOne(
-        { _id: event._id },
-        { $inc: { availableSeats: tickets } }
-      );
-
-      throw error;
-    }
-  } catch {
     return res.status(500).json({
       message: "Failed to book tickets.",
     });
+  } finally {
+    await session.endSession();
   }
 };
+
 
 
 
@@ -98,10 +117,13 @@ export const getMyBookings = async (
 };
 
 
+
 export const cancelBooking = async (
   req: AuthRequest,
   res: Response
 ) => {
+  let session;
+
   try {
     const userId = req.user?.userId;
 
@@ -111,74 +133,115 @@ export const cancelBooking = async (
       });
     }
 
-    const booking = await Booking.findById(req.params.id).populate("event");
+    session = await mongoose.startSession();
 
-    if (!booking) {
-      return res.status(404).json({
-        message: "Booking not found.",
-      });
-    }
+    let result:
+      | "not-found"
+      | "forbidden"
+      | "already-cancelled"
+      | "event-started"
+      | "cancelled"
+      | "unavailable" = "unavailable";
 
-    if (String(booking.user) !== userId) {
-      return res.status(403).json({
-        message: "You cannot cancel another user's booking.",
-      });
-    }
+    let cancelledBooking: any = null;
 
-    if (booking.status !== "confirmed") {
-      return res.status(409).json({
-        message: "Booking is already cancelled.",
-      });
-    }
+    await session.withTransaction(async () => {
+      const booking = await Booking.findById(req.params.id)
+        .populate("event")
+        .session(session);
 
-    const event = booking.event as any;
+      if (!booking) {
+        result = "not-found";
+        return;
+      }
 
-    if (!event || new Date(event.date) <= new Date()) {
-      return res.status(400).json({
-        message: "Booking cannot be cancelled after the event starts.",
-      });
-    }
+      if (String(booking.user) !== userId) {
+        result = "forbidden";
+        return;
+      }
 
-    // Atomically change status to prevent duplicate cancellations.
-    const cancelledBooking = await Booking.findOneAndUpdate(
-      {
-        _id: req.params.id,
-        user: userId,
-        status: "confirmed",
-      },
-      {
-        $set: { status: "cancelled" },
-      },
-      { new: true }
-    );
+      if (booking.status !== "confirmed") {
+        result = "already-cancelled";
+        return;
+      }
 
-    if (!cancelledBooking) {
-      return res.status(409).json({
-        message: "Booking is already cancelled or unavailable.",
-      });
-    }
+      const event = booking.event as any;
 
-    try {
+      if (!event || new Date(event.date) <= new Date()) {
+        result = "event-started";
+        return;
+      }
+
+      cancelledBooking = await Booking.findOneAndUpdate(
+        {
+          _id: req.params.id,
+          user: userId,
+          status: "confirmed",
+        },
+        {
+          $set: { status: "cancelled" },
+        },
+        {
+          new: true,
+          session,
+        }
+      );
+
+      if (!cancelledBooking) {
+        result = "already-cancelled";
+        return;
+      }
+
       await Event.updateOne(
         { _id: event._id },
-        { $inc: { availableSeats: booking.tickets } }
+        { $inc: { availableSeats: booking.tickets } },
+        { session }
       );
-    } catch (error) {
-      // Restore booking status if seat restoration fails.
-      await Booking.updateOne(
-        { _id: req.params.id, status: "cancelled" },
-        { $set: { status: "confirmed" } }
-      );
-      throw error;
-    }
 
-    return res.status(200).json({
-      message: "Booking cancelled successfully.",
-      booking: cancelledBooking,
+      result = "cancelled";
     });
-  } catch {
+
+    switch (result) {
+      case "not-found":
+        return res.status(404).json({
+          message: "Booking not found.",
+        });
+
+      case "forbidden":
+        return res.status(403).json({
+          message: "You cannot cancel another user's booking.",
+        });
+
+      case "already-cancelled":
+        return res.status(409).json({
+          message: "Booking is already cancelled.",
+        });
+
+      case "event-started":
+        return res.status(400).json({
+          message: "Booking cannot be cancelled after the event starts.",
+        });
+
+      case "cancelled":
+        return res.status(200).json({
+          message: "Booking cancelled successfully.",
+          booking: cancelledBooking,
+        });
+
+      default:
+        return res.status(409).json({
+          message: "Booking could not be cancelled.",
+        });
+    }
+  } catch (error) {
+    console.error("Cancellation transaction failed:", error);
+
     return res.status(500).json({
       message: "Failed to cancel booking.",
     });
+  } finally {
+    if (session) {
+      await session.endSession();
+    }
   }
 };
