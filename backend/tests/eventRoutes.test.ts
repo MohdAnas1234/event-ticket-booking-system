@@ -16,6 +16,8 @@ vi.mock("../src/models/Event.js", () => ({
   default: {
     create: vi.fn(),
     find: vi.fn(),
+    findByIdAndUpdate: vi.fn(),
+    findByIdAndDelete: vi.fn(),
   },
 }));
 
@@ -253,5 +255,151 @@ describe("GET /api/events/search", () => {
         ticketPrice: expect.any(Object),
       })
     );
+  });
+});
+
+
+describe("PUT /api/events/:id", () => {
+  it("should allow admin to update an event", async () => {
+    const updatedEvent = {
+      ...validEvent,
+      name: "Updated Concert",
+    };
+
+    vi.mocked(Event.findByIdAndUpdate).mockResolvedValue(
+      updatedEvent as any
+    );
+
+    const response = await request(app)
+      .put("/api/events/event123")
+      .set("Authorization", `Bearer ${createToken("admin")}`)
+      .send({ name: "Updated Concert" });
+
+    expect(response.status).toBe(200);
+    expect(response.body.event.name).toBe("Updated Concert");
+  });
+
+  it("should reject normal users", async () => {
+    const response = await request(app)
+      .put("/api/events/event123")
+      .set("Authorization", `Bearer ${createToken("user")}`)
+      .send({ name: "Updated Concert" });
+
+    expect(response.status).toBe(403);
+  });
+
+  it("should reject requests without authentication", async () => {
+    const response = await request(app)
+      .put("/api/events/event123")
+      .send({ name: "Updated Concert" });
+
+    expect(response.status).toBe(401);
+  });
+
+  it("should return 404 if event does not exist", async () => {
+    vi.mocked(Event.findByIdAndUpdate).mockResolvedValue(null);
+
+    const response = await request(app)
+      .put("/api/events/event123")
+      .set("Authorization", `Bearer ${createToken("admin")}`)
+      .send({ name: "Updated Concert" });
+
+    expect(response.status).toBe(404);
+  });
+});
+
+describe("DELETE /api/events/:id", () => {
+  it("should allow admin to delete an event", async () => {
+    vi.mocked(Event.findByIdAndDelete).mockResolvedValue(
+      validEvent as any
+    );
+
+    const response = await request(app)
+      .delete("/api/events/event123")
+      .set("Authorization", `Bearer ${createToken("admin")}`);
+
+    expect(response.status).toBe(200);
+  });
+
+  it("should reject normal users", async () => {
+    const response = await request(app)
+      .delete("/api/events/event123")
+      .set("Authorization", `Bearer ${createToken("user")}`);
+
+    expect(response.status).toBe(403);
+  });
+
+  it("should return 404 if event does not exist", async () => {
+    vi.mocked(Event.findByIdAndDelete).mockResolvedValue(null);
+
+    const response = await request(app)
+      .delete("/api/events/event123")
+      .set("Authorization", `Bearer ${createToken("admin")}`);
+
+    expect(response.status).toBe(404);
+  });
+});
+
+
+describe("POST /api/events/:id/add-seats", () => {
+  it("should allow admin to add seats", async () => {
+    vi.mocked(Event.findByIdAndUpdate).mockResolvedValue({
+      ...validEvent,
+      availableSeats: 150,
+    } as any);
+
+    const response = await request(app)
+      .post("/api/events/event123/add-seats")
+      .set("Authorization", `Bearer ${createToken("admin")}`)
+      .send({ seats: 50 });
+
+    expect(response.status).toBe(200);
+    expect(response.body.event.availableSeats).toBe(150);
+  });
+
+  it("should reject normal users", async () => {
+    const response = await request(app)
+      .post("/api/events/event123/add-seats")
+      .set("Authorization", `Bearer ${createToken("user")}`)
+      .send({ seats: 50 });
+
+    expect(response.status).toBe(403);
+  });
+
+  it("should reject requests without authentication", async () => {
+    const response = await request(app)
+      .post("/api/events/event123/add-seats")
+      .send({ seats: 50 });
+
+    expect(response.status).toBe(401);
+  });
+
+  it("should reject zero or negative seats", async () => {
+    const response = await request(app)
+      .post("/api/events/event123/add-seats")
+      .set("Authorization", `Bearer ${createToken("admin")}`)
+      .send({ seats: 0 });
+
+    expect(response.status).toBe(400);
+  });
+
+  it("should reject non-integer seats", async () => {
+    const response = await request(app)
+      .post("/api/events/event123/add-seats")
+      .set("Authorization", `Bearer ${createToken("admin")}`)
+      .send({ seats: 2.5 });
+
+    expect(response.status).toBe(400);
+  });
+
+  it("should return 404 if event does not exist", async () => {
+    vi.mocked(Event.findByIdAndUpdate).mockResolvedValue(null);
+
+    const response = await request(app)
+      .post("/api/events/event123/add-seats")
+      .set("Authorization", `Bearer ${createToken("admin")}`)
+      .send({ seats: 50 });
+
+    expect(response.status).toBe(404);
   });
 });

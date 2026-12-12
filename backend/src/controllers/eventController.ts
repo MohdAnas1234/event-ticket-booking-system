@@ -262,3 +262,150 @@ export const searchEvents = async (
     });
   }
 };
+
+export const updateEvent = async (req: Request, res: Response) => {
+  try {
+    const allowedFields = [
+      "name",
+      "eventCode",
+      "venue",
+      "category",
+      "date",
+      "ticketPrice",
+      "availableSeats",
+    ];
+
+    const updates = Object.keys(req.body);
+
+    if (updates.length === 0 || updates.some(
+      (field) => !allowedFields.includes(field)
+    )) {
+      return res.status(400).json({
+        message: "Invalid or empty update data.",
+      });
+    }
+
+    if (
+      req.body.name !== undefined &&
+      (typeof req.body.name !== "string" || !req.body.name.trim())
+    ) {
+      return res.status(400).json({ message: "Invalid event name." });
+    }
+
+    if (
+      req.body.eventCode !== undefined &&
+      (typeof req.body.eventCode !== "string" || !req.body.eventCode.trim())
+    ) {
+      return res.status(400).json({ message: "Invalid event code." });
+    }
+
+    if (
+      req.body.venue !== undefined &&
+      (typeof req.body.venue !== "string" || !req.body.venue.trim())
+    ) {
+      return res.status(400).json({ message: "Invalid venue." });
+    }
+
+    if (
+      req.body.category !== undefined &&
+      !["concert", "conference", "sports", "theatre", "other"].includes(
+        req.body.category
+      )
+    ) {
+      return res.status(400).json({ message: "Invalid category." });
+    }
+
+    if (req.body.date !== undefined) {
+      const eventDate = new Date(req.body.date);
+      if (Number.isNaN(eventDate.getTime()) || eventDate <= new Date()) {
+        return res.status(400).json({ message: "Invalid event date." });
+      }
+      req.body.date = eventDate;
+    }
+
+    if (
+      req.body.ticketPrice !== undefined &&
+      (!Number.isFinite(req.body.ticketPrice) || req.body.ticketPrice < 0)
+    ) {
+      return res.status(400).json({ message: "Invalid ticket price." });
+    }
+
+    if (
+      req.body.availableSeats !== undefined &&
+      (!Number.isInteger(req.body.availableSeats) || req.body.availableSeats < 0)
+    ) {
+      return res.status(400).json({ message: "Invalid available seats." });
+    }
+
+    const event = await Event.findByIdAndUpdate(
+      req.params.id,
+      req.body,
+      { new: true, runValidators: true }
+    );
+
+    if (!event) {
+      return res.status(404).json({ message: "Event not found." });
+    }
+
+    return res.status(200).json({
+      message: "Event updated successfully.",
+      event,
+    });
+  } catch (error: any) {
+    if (error.code === 11000) {
+      return res.status(409).json({ message: "Event code already exists." });
+    }
+
+    return res.status(500).json({ message: "Failed to update event." });
+  }
+};
+
+export const deleteEvent = async (req: Request, res: Response) => {
+  try {
+    const event = await Event.findByIdAndDelete(req.params.id);
+
+    if (!event) {
+      return res.status(404).json({ message: "Event not found." });
+    }
+
+    return res.status(200).json({
+      message: "Event deleted successfully.",
+    });
+  } catch {
+    return res.status(500).json({ message: "Failed to delete event." });
+  }
+};
+
+
+export const addSeats = async (req: Request, res: Response) => {
+  try {
+    const { seats } = req.body;
+
+    if (!Number.isInteger(seats) || seats <= 0) {
+      return res.status(400).json({
+        message: "Seats must be a positive integer.",
+      });
+    }
+
+    const event = await Event.findByIdAndUpdate(
+      req.params.id,
+      { $inc: { availableSeats: seats } },
+      { new: true, runValidators: true }
+    );
+
+    if (!event) {
+      return res.status(404).json({
+        message: "Event not found.",
+      });
+    }
+
+    return res.status(200).json({
+      message: "Seats added successfully.",
+      event,
+    });
+  } catch {
+    return res.status(500).json({
+      message: "Failed to add seats.",
+    });
+  }
+};
