@@ -93,3 +93,25 @@ export const createEvent = async (req: Request, res: Response) => {
     });
   }
 };
+
+
+export const getUpcomingEvents = async (
+  req: Request,
+  res: Response
+) => {
+  try {
+    const events = await Event.find({
+      date: { $gt: new Date() },
+    }).sort({ date: 1 });
+
+    return res.status(200).json({
+      count: events.length,
+      events,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      message: "Failed to fetch upcoming events.",
+    });
+  }
+};
+
